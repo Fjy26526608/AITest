@@ -12,13 +12,14 @@ using Microsoft.AspNetCore.Mvc;
 [Route("api/[controller]")]
 public class MbusTestController : ControllerBase
 {
-    private static SocketServerService _server = new();
+    private static readonly SocketServerService _server = new();
     private static readonly List<ReceivedMessage> _messageLog = new();
     private static readonly object _lock = new();
+    private static bool _initialized = false;
 
-    public MbusTestController()
+    // 静态构造函数，确保事件只订阅一次
+    static MbusTestController()
     {
-        // 订阅事件
         _server.OnClientConnected += client =>
         {
             Console.WriteLine($"[MBUS] 客户端连接: {client.Id} ({client.EndPoint})");
@@ -31,33 +32,45 @@ public class MbusTestController : ControllerBase
 
         _server.OnDataReceived += (clientId, data) =>
         {
-            var (funcCode, deviceId, payload, valid) = MbusProtocol.ParseFrame(data);
-            var (fromDevice, needAck, func) = MbusProtocol.ParseFunctionCode(funcCode);
-
-            var msg = new ReceivedMessage
+            try
             {
-                Timestamp = DateTime.Now,
-                ClientId = clientId,
-                RawHex = BitConverter.ToString(data).Replace("-", " "),
-                FunctionCode = $"0x{funcCode:X2}",
-                Function = func.ToString(),
-                FromDevice = fromDevice,
-                NeedAck = needAck,
-                DeviceId = deviceId,
-                DataHex = BitConverter.ToString(payload).Replace("-", " "),
-                CrcValid = valid
-            };
+                var (funcCode, deviceId, payload, valid) = MbusProtocol.ParseFrame(data);
+                var (fromDevice, needAck, func) = MbusProtocol.ParseFunctionCode(funcCode);
 
-            lock (_lock)
-            {
-                _messageLog.Add(msg);
-                if (_messageLog.Count > 100) _messageLog.RemoveAt(0);
+                var msg = new ReceivedMessage
+                {
+                    Timestamp = DateTime.Now,
+                    ClientId = clientId,
+                    RawHex = BitConverter.ToString(data).Replace("-", " "),
+                    FunctionCode = $"0x{funcCode:X2}",
+                    Function = func.ToString(),
+                    FromDevice = fromDevice,
+                    NeedAck = needAck,
+                    DeviceId = deviceId,
+                    DataHex = BitConverter.ToString(payload).Replace("-", " "),
+                    CrcValid = valid
+                };
+
+                lock (_lock)
+                {
+                    _messageLog.Add(msg);
+                    if (_messageLog.Count > 100) _messageLog.RemoveAt(0);
+                }
+
+                Console.WriteLine($"[MBUS RX] Client={clientId} Func=0x{funcCode:X2} Device={deviceId} Data={BitConverter.ToString(payload).Replace("-", " ")}");
             }
-
-            Console.WriteLine($"[MBUS RX] Client={clientId} Func=0x{funcCode:X2} Device={deviceId} Data={BitConverter.ToString(payload).Replace("-", " ")}");
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[MBUS RX ERROR] {ex.Message}");
+            }
         };
 
         _server.OnError += error => Console.WriteLine($"[MBUS ERROR] {error}");
+    }
+
+    public MbusTestController()
+    {
+        // 构造函数现在为空，事件订阅在静态构造函数中完成
     }
 
     /// <summary>

@@ -139,20 +139,39 @@ public class SocketServerService : IDisposable
 
         try
         {
+            // 设置读取超时，避免无限等待
+            client.TcpClient!.ReceiveTimeout = 300000; // 5分钟
+            
             while (!token.IsCancellationRequested && client.TcpClient?.Connected == true)
             {
-                var bytesRead = await stream.ReadAsync(buffer, token);
-                if (bytesRead == 0) break;
+                try
+                {
+                    var bytesRead = await stream.ReadAsync(buffer, token);
+                    if (bytesRead == 0)
+                    {
+                        // 对方关闭连接
+                        break;
+                    }
 
-                var data = new byte[bytesRead];
-                Array.Copy(buffer, data, bytesRead);
+                    var data = new byte[bytesRead];
+                    Array.Copy(buffer, data, bytesRead);
 
-                OnDataReceived?.Invoke(client.Id, data);
+                    OnDataReceived?.Invoke(client.Id, data);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (IOException)
+                {
+                    // 超时或连接问题
+                    break;
+                }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 连接断开
+            OnError?.Invoke($"客户端 {client.Id} 接收错误: {ex.Message}");
         }
         finally
         {

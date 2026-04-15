@@ -152,45 +152,63 @@ public class MbusProtocol
         if (frame == null || frame.Length < 10)
             return (0, 0, Array.Empty<byte>(), false);
 
-        int pos = 0;
+        try
+        {
+            int pos = 0;
 
-        // 检查包头
-        if (frame[pos++] != HEADER)
+            // 检查包头
+            if (frame[pos++] != HEADER)
+                return (0, 0, Array.Empty<byte>(), false);
+
+            // 读取长度
+            int len = (frame[pos++] << 8) | frame[pos++];
+
+            // 检查帧长度是否足够
+            int expectedTotalLen = 1 + 2 + len + 2; // 包头 + 长度字段 + 数据 + CRC
+            if (frame.Length < expectedTotalLen)
+            {
+                // 数据不完整，返回部分解析结果
+                return (0, 0, Array.Empty<byte>(), false);
+            }
+
+            // 版本
+            byte version = frame[pos++];
+
+            // 功能码
+            byte funcCode = frame[pos++];
+
+            // 设备ID
+            uint deviceId = (uint)((frame[pos++] << 24) | (frame[pos++] << 16) | (frame[pos++] << 8) | frame[pos++]);
+
+            // 数据
+            int dataLen = len - 1 - 1 - 4; // 长度 - 版本 - 功能码 - 设备ID
+            byte[] data;
+            if (dataLen > 0 && pos + dataLen <= frame.Length - 2)
+            {
+                data = new byte[dataLen];
+                Array.Copy(frame, pos, data, 0, dataLen);
+                pos += dataLen;
+            }
+            else
+            {
+                data = Array.Empty<byte>();
+            }
+
+            // CRC 校验
+            bool valid = false;
+            if (pos + 1 < frame.Length)
+            {
+                ushort receivedCrc = (ushort)((frame[pos] << 8) | frame[pos + 1]);
+                ushort calculatedCrc = Crc16(frame, 1, pos - 1);
+                valid = receivedCrc == calculatedCrc;
+            }
+
+            return (funcCode, deviceId, data, valid);
+        }
+        catch
+        {
             return (0, 0, Array.Empty<byte>(), false);
-
-        // 读取长度
-        int len = (frame[pos++] << 8) | frame[pos++];
-
-        // 版本
-        byte version = frame[pos++];
-
-        // 功能码
-        byte funcCode = frame[pos++];
-
-        // 设备ID
-        uint deviceId = (uint)((frame[pos++] << 24) | (frame[pos++] << 16) | (frame[pos++] << 8) | frame[pos++]);
-
-        // 数据
-        int dataLen = len - 1 - 1 - 4; // 长度 - 版本 - 功能码 - 设备ID
-        byte[] data;
-        if (dataLen > 0)
-        {
-            data = new byte[dataLen];
-            Array.Copy(frame, pos, data, 0, dataLen);
-            pos += dataLen;
         }
-        else
-        {
-            data = Array.Empty<byte>();
-        }
-
-        // CRC 校验
-        ushort receivedCrc = (ushort)((frame[pos] << 8) | frame[pos + 1]);
-        ushort calculatedCrc = Crc16(frame, 1, pos - 1);
-
-        bool valid = receivedCrc == calculatedCrc;
-
-        return (funcCode, deviceId, data, valid);
     }
 }
 
