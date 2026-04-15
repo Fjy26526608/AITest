@@ -51,3 +51,5 @@
 /Users/fff/Documents/GitHub/AITest/AITest/obj/Debug/net10.0/AITest.pdb
 /Users/fff/Documents/GitHub/AITest/AITest/obj/Debug/net10.0/AITest.genruntimeconfig.cache
 /Users/fff/Documents/GitHub/AITest/AITest/obj/Debug/net10.0/ref/AITest.dll
+/Users/fff/Documents/GitHub/AITest/AITest/bin/Debug/net10.0/AITest.staticwebassets.runtime.json
+/Users/fff/Documents/GitHub/AITest/AITest/obj/Debug/net10.0/compressed/ytbop98zay-{0}-i3o4x0fop7-i3o4x0fop7.gz

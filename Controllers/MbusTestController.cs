@@ -1,4 +1,3 @@
-using System.IO.Ports;
 using AITest.Models;
 using AITest.Services;
 
@@ -13,109 +12,150 @@ using Microsoft.AspNetCore.Mvc;
 [Route("api/[controller]")]
 public class MbusTestController : ControllerBase
 {
-    private static readonly Dictionary<string, SerialPortService> _connections = new();
+    private static SocketServerService _server = new();
+    private static readonly List<ReceivedMessage> _messageLog = new();
     private static readonly object _lock = new();
 
-    /// <summary>
-    /// 获取可用串口列表
-    /// </summary>
-    [HttpGet("ports")]
-    public ActionResult<IEnumerable<string>> GetPorts()
+    public MbusTestController()
     {
-        var ports = SerialPort.GetPortNames();
-        return Ok(ports);
-    }
-
-    /// <summary>
-    /// 连接串口
-    /// </summary>
-    [HttpPost("connect")]
-    public ActionResult Connect([FromBody] ConnectRequest request)
-    {
-        lock (_lock)
+        // 订阅事件
+        _server.OnClientConnected += client =>
         {
-            var connectionId = Guid.NewGuid().ToString("N");
-            var service = new SerialPortService();
-            
-            service.OnDataReceived += data =>
+            Console.WriteLine($"[MBUS] 客户端连接: {client.Id} ({client.EndPoint})");
+        };
+
+        _server.OnClientDisconnected += clientId =>
+        {
+            Console.WriteLine($"[MBUS] 客户端断开: {clientId}");
+        };
+
+        _server.OnDataReceived += (clientId, data) =>
+        {
+            var (funcCode, deviceId, payload, valid) = MbusProtocol.ParseFrame(data);
+            var (fromDevice, needAck, func) = MbusProtocol.ParseFunctionCode(funcCode);
+
+            var msg = new ReceivedMessage
             {
-                var (funcCode, deviceId, payload, valid) = MbusProtocol.ParseFrame(data);
-                var log = new
-                {
-                    Timestamp = DateTime.Now,
-                    ConnectionId = connectionId,
-                    RawData = BitConverter.ToString(data).Replace("-", " "),
-                    FunctionCode = $"0x{funcCode:X2}",
-                    DeviceId = deviceId,
-                    Data = BitConverter.ToString(payload).Replace("-", " "),
-                    Valid = valid
-                };
-                Console.WriteLine($"[MBUS RX] {System.Text.Json.JsonSerializer.Serialize(log)}");
+                Timestamp = DateTime.Now,
+                ClientId = clientId,
+                RawHex = BitConverter.ToString(data).Replace("-", " "),
+                FunctionCode = $"0x{funcCode:X2}",
+                Function = func.ToString(),
+                FromDevice = fromDevice,
+                NeedAck = needAck,
+                DeviceId = deviceId,
+                DataHex = BitConverter.ToString(payload).Replace("-", " "),
+                CrcValid = valid
             };
 
-            service.OnError += error => Console.WriteLine($"[MBUS ERROR] {error}");
-
-            if (!service.Connect(request.PortName, request.BaudRate))
+            lock (_lock)
             {
-                return BadRequest(new { error = "连接失败" });
+                _messageLog.Add(msg);
+                if (_messageLog.Count > 100) _messageLog.RemoveAt(0);
             }
 
-            _connections[connectionId] = service;
-            return Ok(new { connectionId, port = request.PortName, baudRate = request.BaudRate });
-        }
+            Console.WriteLine($"[MBUS RX] Client={clientId} Func=0x{funcCode:X2} Device={deviceId} Data={BitConverter.ToString(payload).Replace("-", " ")}");
+        };
+
+        _server.OnError += error => Console.WriteLine($"[MBUS ERROR] {error}");
     }
 
     /// <summary>
-    /// 断开连接
+    /// 获取服务器状态
     /// </summary>
-    [HttpPost("disconnect/{connectionId}")]
-    public ActionResult Disconnect(string connectionId)
+    [HttpGet("status")]
+    public ActionResult GetStatus()
+    {
+        return Ok(new
+        {
+            isRunning = _server.IsRunning,
+            port = _server.Port,
+            clientCount = _server.Clients.Count,
+            clients = _server.Clients.Values.Select(c => new
+            {
+                id = c.Id,
+                endPoint = c.EndPoint,
+                connectedAt = c.ConnectedAt,
+                isConnected = c.IsConnected
+            })
+        });
+    }
+
+    /// <summary>
+    /// 启动服务器
+    /// </summary>
+    [HttpPost("start")]
+    public async Task<ActionResult> Start([FromBody] StartRequest request)
+    {
+        if (_server.IsRunning)
+        {
+            return BadRequest(new { error = "服务器已在运行" });
+        }
+
+        var success = await _server.StartAsync(request.Port);
+        if (success)
+        {
+            return Ok(new { message = "服务器启动成功", port = request.Port });
+        }
+        return BadRequest(new { error = "启动失败" });
+    }
+
+    /// <summary>
+    /// 停止服务器
+    /// </summary>
+    [HttpPost("stop")]
+    public ActionResult Stop()
+    {
+        _server.Stop();
+        return Ok(new { message = "服务器已停止" });
+    }
+
+    /// <summary>
+    /// 断开指定客户端
+    /// </summary>
+    [HttpPost("client/{clientId}/disconnect")]
+    public ActionResult DisconnectClient(string clientId)
+    {
+        _server.DisconnectClient(clientId);
+        return Ok(new { message = "已断开客户端" });
+    }
+
+    /// <summary>
+    /// 获取消息日志
+    /// </summary>
+    [HttpGet("messages")]
+    public ActionResult GetMessages([FromQuery] int count = 50)
     {
         lock (_lock)
         {
-            if (_connections.TryGetValue(connectionId, out var service))
-            {
-                service.Disconnect();
-                _connections.Remove(connectionId);
-                return Ok(new { message = "已断开" });
-            }
-            return NotFound(new { error = "连接不存在" });
+            var messages = _messageLog.TakeLast(count).ToList();
+            return Ok(messages);
         }
     }
 
     /// <summary>
-    /// 获取所有连接状态
+    /// 清空消息日志
     /// </summary>
-    [HttpGet("connections")]
-    public ActionResult GetConnections()
+    [HttpPost("messages/clear")]
+    public ActionResult ClearMessages()
     {
-        var list = _connections.Select(kv => new
+        lock (_lock)
         {
-            connectionId = kv.Key,
-            port = kv.Value.PortName,
-            isConnected = kv.Value.IsConnected
-        });
-        return Ok(list);
+            _messageLog.Clear();
+        }
+        return Ok(new { message = "已清空" });
     }
 
     /// <summary>
     /// 发送原始数据帧
     /// </summary>
-    [HttpPost("send/raw/{connectionId}")]
-    public ActionResult SendRaw(string connectionId, [FromBody] RawDataRequest request)
+    [HttpPost("send/raw")]
+    public ActionResult SendRaw([FromBody] SendRawRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
-        {
-            return NotFound(new { error = "连接不存在" });
-        }
-
         var frame = MbusProtocol.BuildFrame(request.FunctionCode, request.DeviceId, request.Data);
-        if (service.Send(frame))
+        if (_server.SendToClient(request.ClientId, frame))
         {
-            return Ok(new { 
-                message = "发送成功",
-                frame = BitConverter.ToString(frame).Replace("-", " ")
-            });
+            return Ok(new { message = "发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -123,14 +163,9 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 发送订单
     /// </summary>
-    [HttpPost("send/order/{connectionId}")]
-    public ActionResult SendOrder(string connectionId, [FromBody] OrderRequest request)
+    [HttpPost("send/order")]
+    public ActionResult SendOrder([FromBody] SendOrderRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
-        {
-            return NotFound(new { error = "连接不存在" });
-        }
-
         var order = new OrderData
         {
             RedLamp = new LampState { IsOn = request.RedOn, BlinkFrequency = request.RedBlink },
@@ -146,9 +181,9 @@ public class MbusTestController : ControllerBase
             order.ToBytes()
         );
 
-        if (service.Send(frame))
+        if (_server.SendToClient(request.ClientId, frame))
         {
-            return Ok(new { message = "订单发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -156,14 +191,9 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 发送订单完成
     /// </summary>
-    [HttpPost("send/ordercomplete/{connectionId}")]
-    public ActionResult SendOrderComplete(string connectionId, [FromBody] OrderCompleteRequest request)
+    [HttpPost("send/ordercomplete")]
+    public ActionResult SendOrderComplete([FromBody] SendOrderCompleteRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
-        {
-            return NotFound(new { error = "连接不存在" });
-        }
-
         var data = new List<byte>();
         foreach (var id in request.DeviceIds)
         {
@@ -174,9 +204,9 @@ public class MbusTestController : ControllerBase
         }
 
         var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.OrderComplete, 0, data.ToArray());
-        if (service.Send(frame))
+        if (_server.SendToClient(request.ClientId, frame))
         {
-            return Ok(new { message = "订单完成发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -184,20 +214,12 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 读取标签ID
     /// </summary>
-    [HttpPost("send/readid/{connectionId}")]
-    public ActionResult ReadTagId(string connectionId, [FromBody] ReadIdRequest request)
+    [HttpPost("send/readid")]
+    public ActionResult ReadTagId([FromBody] ReadIdRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
+        if (_server.ReadTagId(request.ClientId, request.PressButtonToAnswer))
         {
-            return NotFound(new { error = "连接不存在" });
-        }
-
-        var data = new byte[] { (byte)(request.PressButtonToAnswer ? 0x01 : 0x00) };
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.ReadId, MbusProtocol.BROADCAST_ID, data);
-        
-        if (service.Send(frame))
-        {
-            return Ok(new { message = "读取ID命令发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功" });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -205,28 +227,26 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 设置标签ID
     /// </summary>
-    [HttpPost("send/setid/{connectionId}")]
-    public ActionResult SetTagId(string connectionId, [FromBody] SetIdRequest request)
+    [HttpPost("send/setid")]
+    public ActionResult SetTagId([FromBody] SetIdRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
+        if (_server.SetTagId(request.ClientId, request.NewId, request.OnlyUnset))
         {
-            return NotFound(new { error = "连接不存在" });
+            return Ok(new { message = "发送成功" });
         }
+        return BadRequest(new { error = "发送失败" });
+    }
 
-        var data = new List<byte>
+    /// <summary>
+    /// 取消设置ID
+    /// </summary>
+    [HttpPost("send/cancelsetid")]
+    public ActionResult CancelSetId([FromBody] CancelSetIdRequest request)
+    {
+        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.CancelSetId, MbusProtocol.BROADCAST_ID);
+        if (_server.SendToClient(request.ClientId, frame))
         {
-            (byte)((request.NewId >> 24) & 0xFF),
-            (byte)((request.NewId >> 16) & 0xFF),
-            (byte)((request.NewId >> 8) & 0xFF),
-            (byte)(request.NewId & 0xFF),
-            (byte)(request.OnlyUnset ? 0x01 : 0x00)
-        };
-
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.SetId, MbusProtocol.BROADCAST_ID, data.ToArray());
-        
-        if (service.Send(frame))
-        {
-            return Ok(new { message = "设置ID命令发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功" });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -234,20 +254,36 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 重启标签
     /// </summary>
-    [HttpPost("send/restart/{connectionId}")]
-    public ActionResult RestartTag(string connectionId, [FromBody] RestartRequest request)
+    [HttpPost("send/restart")]
+    public ActionResult RestartTag([FromBody] RestartRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
+        if (_server.RestartTag(request.ClientId, request.FactoryReset))
         {
-            return NotFound(new { error = "连接不存在" });
+            return Ok(new { message = "发送成功" });
         }
+        return BadRequest(new { error = "发送失败" });
+    }
 
-        var data = new byte[] { (byte)(request.FactoryReset ? 0x01 : 0x00) };
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.Restart, MbusProtocol.BROADCAST_ID, data);
-        
-        if (service.Send(frame))
+    /// <summary>
+    /// 设置波特率
+    /// </summary>
+    [HttpPost("send/baudrate")]
+    public ActionResult SetBaudRate([FromBody] SetBaudRateRequest request)
+    {
+        var data = new List<byte>
         {
-            return Ok(new { message = "重启命令发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            (byte)((request.BaudRate >> 24) & 0xFF),
+            (byte)((request.BaudRate >> 16) & 0xFF),
+            (byte)((request.BaudRate >> 8) & 0xFF),
+            (byte)(request.BaudRate & 0xFF),
+            0x08, // 数据位
+            0x00, // 校验位
+            0x01  // 停止位
+        };
+        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.SetBaudRate, MbusProtocol.BROADCAST_ID, data.ToArray());
+        if (_server.SendToClient(request.ClientId, frame))
+        {
+            return Ok(new { message = "发送成功" });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -255,23 +291,12 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 显示字符串（彩屏）
     /// </summary>
-    [HttpPost("send/displaystring/{connectionId}")]
-    public ActionResult DisplayString(string connectionId, [FromBody] DisplayStringRequest request)
+    [HttpPost("send/displaystring")]
+    public ActionResult DisplayString([FromBody] DisplayStringRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
+        if (_server.DisplayString(request.ClientId, request.DeviceId, request.StringNo, request.Red, request.Green, request.Blue, request.Text))
         {
-            return NotFound(new { error = "连接不存在" });
-        }
-
-        var textBytes = System.Text.Encoding.UTF8.GetBytes(request.Text);
-        var data = new List<byte> { request.StringNo, request.Red, request.Green, request.Blue };
-        data.AddRange(textBytes);
-
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.DisplayString, request.DeviceId, data.ToArray());
-        
-        if (service.Send(frame))
-        {
-            return Ok(new { message = "显示字符串命令发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功" });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -279,19 +304,14 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 发送货品信息
     /// </summary>
-    [HttpPost("send/goodsinfo/{connectionId}")]
-    public ActionResult SendGoodsInfo(string connectionId, [FromBody] GoodsInfoRequest request)
+    [HttpPost("send/goodsinfo")]
+    public ActionResult SendGoodsInfo([FromBody] SendGoodsInfoRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
-        {
-            return NotFound(new { error = "连接不存在" });
-        }
-
         var info = new GoodsInfo
         {
-            Red = request.Red,
-            Green = request.Green,
-            Blue = request.Blue,
+            Red = request.ColorRed,
+            Green = request.ColorGreen,
+            Blue = request.ColorBlue,
             StockQuantity = request.StockQuantity,
             PickQuantity = request.PickQuantity,
             RedLamp = new LampState { IsOn = request.RedLampOn, BlinkFrequency = request.RedLampBlink },
@@ -299,11 +319,9 @@ public class MbusTestController : ControllerBase
             BlueLamp = new LampState { IsOn = request.BlueLampOn, BlinkFrequency = request.BlueLampBlink }
         };
 
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.SendGoodsInfo, request.DeviceId, info.ToBytes());
-        
-        if (service.Send(frame))
+        if (_server.SendGoodsInfo(request.ClientId, request.DeviceId, info))
         {
-            return Ok(new { message = "货品信息发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功" });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -311,30 +329,37 @@ public class MbusTestController : ControllerBase
     /// <summary>
     /// 显示二维码
     /// </summary>
-    [HttpPost("send/qrcode/{connectionId}")]
-    public ActionResult DisplayQrCode(string connectionId, [FromBody] QrCodeRequest request)
+    [HttpPost("send/qrcode")]
+    public ActionResult DisplayQrCode([FromBody] DisplayQrCodeRequest request)
     {
-        if (!_connections.TryGetValue(connectionId, out var service))
+        if (_server.DisplayQrCode(request.ClientId, request.DeviceId, request.X, request.Y,
+            request.ForeR, request.ForeG, request.ForeB,
+            request.BackR, request.BackG, request.BackB, request.Size, request.Content))
         {
-            return NotFound(new { error = "连接不存在" });
+            return Ok(new { message = "发送成功" });
         }
+        return BadRequest(new { error = "发送失败" });
+    }
 
-        var contentBytes = System.Text.Encoding.UTF8.GetBytes(request.Content);
+    /// <summary>
+    /// 巷道灯
+    /// </summary>
+    [HttpPost("send/aislelamp")]
+    public ActionResult SendAisleLamp([FromBody] SendAisleLampRequest request)
+    {
         var data = new List<byte>
         {
-            (byte)((request.X >> 8) & 0xFF), (byte)(request.X & 0xFF),
-            (byte)((request.Y >> 8) & 0xFF), (byte)(request.Y & 0xFF),
-            request.ForeR, request.ForeG, request.ForeB,
-            request.BackR, request.BackG, request.BackB,
-            (byte)((request.Size >> 8) & 0xFF), (byte)(request.Size & 0xFF)
+            new LampState { IsOn = request.RedOn, BlinkFrequency = request.RedBlink }.ToByte(),
+            new LampState { IsOn = request.GreenOn, BlinkFrequency = request.GreenBlink }.ToByte(),
+            new LampState { IsOn = request.BlueOn, BlinkFrequency = request.BlueBlink }.ToByte(),
+            0x00, 0x00, // 预留
+            0x00, 0x00  // 预留
         };
-        data.AddRange(contentBytes);
 
-        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.DisplayQrCode, request.DeviceId, data.ToArray());
-        
-        if (service.Send(frame))
+        var frame = MbusProtocol.BuildFrame((byte)MbusProtocol.FunctionCode.AisleLamp, request.DeviceId, data.ToArray());
+        if (_server.SendToClient(request.ClientId, frame))
         {
-            return Ok(new { message = "二维码显示命令发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
+            return Ok(new { message = "发送成功", frame = BitConverter.ToString(frame).Replace("-", " ") });
         }
         return BadRequest(new { error = "发送失败" });
     }
@@ -362,6 +387,7 @@ public class MbusTestController : ControllerBase
                 fromDevice,
                 needAck,
                 deviceId,
+                deviceIdHex = $"0x{deviceId:X8}",
                 data = BitConverter.ToString(data).Replace("-", " "),
                 crcValid = valid
             });
@@ -402,23 +428,24 @@ public class MbusTestController : ControllerBase
     }
 }
 
-#region Request Models
+#region Request/Response Models
 
-public class ConnectRequest
+public class StartRequest
 {
-    public string PortName { get; set; } = "";
-    public int BaudRate { get; set; } = 2400;
+    public int Port { get; set; } = 9000;
 }
 
-public class RawDataRequest
+public class SendRawRequest
 {
+    public string ClientId { get; set; } = "";
     public byte FunctionCode { get; set; }
     public uint DeviceId { get; set; }
     public byte[]? Data { get; set; }
 }
 
-public class OrderRequest
+public class SendOrderRequest
 {
+    public string ClientId { get; set; } = "";
     public uint DeviceId { get; set; }
     public bool NeedAck { get; set; } = true;
     public bool RedOn { get; set; }
@@ -431,43 +458,60 @@ public class OrderRequest
     public ushort GreenDisplay { get; set; }
 }
 
-public class OrderCompleteRequest
+public class SendOrderCompleteRequest
 {
+    public string ClientId { get; set; } = "";
     public uint[] DeviceIds { get; set; } = Array.Empty<uint>();
 }
 
 public class ReadIdRequest
 {
+    public string ClientId { get; set; } = "";
     public bool PressButtonToAnswer { get; set; }
 }
 
 public class SetIdRequest
 {
+    public string ClientId { get; set; } = "";
     public uint NewId { get; set; }
     public bool OnlyUnset { get; set; }
 }
 
+public class CancelSetIdRequest
+{
+    public string ClientId { get; set; } = "";
+}
+
 public class RestartRequest
 {
+    public string ClientId { get; set; } = "";
     public bool FactoryReset { get; set; }
+}
+
+public class SetBaudRateRequest
+{
+    public string ClientId { get; set; } = "";
+    public uint BaudRate { get; set; } = 2400;
 }
 
 public class DisplayStringRequest
 {
+    public string ClientId { get; set; } = "";
     public uint DeviceId { get; set; }
     public byte StringNo { get; set; }
-    public byte Red { get; set; }
-    public byte Green { get; set; }
-    public byte Blue { get; set; }
+    public byte Red { get; set; } = 128;
+    public byte Green { get; set; } = 128;
+    public byte Blue { get; set; } = 128;
     public string Text { get; set; } = "";
 }
 
-public class GoodsInfoRequest
+public class SendGoodsInfoRequest
 {
+    public string ClientId { get; set; } = "";
     public uint DeviceId { get; set; }
-    public byte Red { get; set; }
-    public byte Green { get; set; }
-    public byte Blue { get; set; }
+    public byte ColorRed { get; set; }
+    public byte ColorGreen { get; set; }
+    public byte ColorBlue { get; set; }
     public ulong StockQuantity { get; set; }
     public uint PickQuantity { get; set; }
     public bool RedLampOn { get; set; }
@@ -478,19 +522,32 @@ public class GoodsInfoRequest
     public byte BlueLampBlink { get; set; }
 }
 
-public class QrCodeRequest
+public class DisplayQrCodeRequest
 {
+    public string ClientId { get; set; } = "";
     public uint DeviceId { get; set; }
     public ushort X { get; set; }
     public ushort Y { get; set; }
-    public byte ForeR { get; set; }
-    public byte ForeG { get; set; }
-    public byte ForeB { get; set; }
-    public byte BackR { get; set; }
-    public byte BackG { get; set; }
-    public byte BackB { get; set; }
+    public byte ForeR { get; set; } = 0;
+    public byte ForeG { get; set; } = 0;
+    public byte ForeB { get; set; } = 0;
+    public byte BackR { get; set; } = 255;
+    public byte BackG { get; set; } = 255;
+    public byte BackB { get; set; } = 255;
     public ushort Size { get; set; } = 100;
     public string Content { get; set; } = "";
+}
+
+public class SendAisleLampRequest
+{
+    public string ClientId { get; set; } = "";
+    public uint DeviceId { get; set; }
+    public bool RedOn { get; set; }
+    public byte RedBlink { get; set; }
+    public bool GreenOn { get; set; }
+    public byte GreenBlink { get; set; }
+    public bool BlueOn { get; set; }
+    public byte BlueBlink { get; set; }
 }
 
 public class ParseRequest
@@ -503,6 +560,20 @@ public class BuildRequest
     public byte FunctionCode { get; set; }
     public uint DeviceId { get; set; }
     public string? DataHex { get; set; }
+}
+
+public class ReceivedMessage
+{
+    public DateTime Timestamp { get; set; }
+    public string ClientId { get; set; } = "";
+    public string RawHex { get; set; } = "";
+    public string FunctionCode { get; set; } = "";
+    public string Function { get; set; } = "";
+    public bool FromDevice { get; set; }
+    public bool NeedAck { get; set; }
+    public uint DeviceId { get; set; }
+    public string DataHex { get; set; } = "";
+    public bool CrcValid { get; set; }
 }
 
 #endregion

@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MBUS 协议测试工具</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        
+        .header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+        .header h1 { font-size: 24px; margin-bottom: 5px; }
+        .header p { opacity: 0.8; }
+        
+        .grid { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+        
+        .card { background: white; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .card h2 { font-size: 16px; margin-bottom: 15px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
+        
+        .status-bar { display: flex; align-items: center; gap: 15px; margin-bottom: 15px; }
+        .status-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .status-dot.running { background: #10b981; box-shadow: 0 0 10px #10b981; }
+        .status-dot.stopped { background: #ef4444; }
+        
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-size: 13px; color: #666; }
+        .form-group input, .form-group select { width: 100%; padding: 8px 12px; border: 1px solid #ddd; border-radius: 5px; font-size: 14px; }
+        .form-group input:focus, .form-group select:focus { outline: none; border-color: #667eea; }
+        
+        .btn { padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+        .btn-primary { background: #667eea; color: white; }
+        .btn-primary:hover { background: #5a67d8; }
+        .btn-danger { background: #ef4444; color: white; }
+        .btn-danger:hover { background: #dc2626; }
+        .btn-success { background: #10b981; color: white; }
+        .btn-success:hover { background: #059669; }
+        .btn-secondary { background: #6b7280; color: white; }
+        .btn-secondary:hover { background: #4b5563; }
+        .btn-sm { padding: 6px 12px; font-size: 12px; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .client-list { max-height: 200px; overflow-y: auto; }
+        .client-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border: 1px solid #eee; border-radius: 5px; margin-bottom: 8px; cursor: pointer; transition: all 0.2s; }
+        .client-item:hover { background: #f9f9f9; }
+        .client-item.selected { border-color: #667eea; background: #f0f4ff; }
+        .client-item .id { font-weight: 600; }
+        .client-item .addr { font-size: 12px; color: #666; }
+        
+        .tabs { display: flex; gap: 5px; margin-bottom: 20px; flex-wrap: wrap; }
+        .tab { padding: 8px 16px; background: #f3f4f6; border: none; border-radius: 5px; cursor: pointer; font-size: 13px; }
+        .tab.active { background: #667eea; color: white; }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        
+        .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }
+        
+        .checkbox-group { display: flex; align-items: center; gap: 8px; }
+        .checkbox-group input[type="checkbox"] { width: auto; }
+        .checkbox-group label { margin-bottom: 0; }
+        
+        .log-container { background: #1e1e1e; border-radius: 5px; padding: 15px; max-height: 400px; overflow-y: auto; font-family: 'Monaco', 'Menlo', monospace; font-size: 12px; }
+        .log-entry { padding: 4px 0; border-bottom: 1px solid #333; }
+        .log-time { color: #6b7280; margin-right: 10px; }
+        .log-client { color: #f59e0b; margin-right: 10px; }
+        .log-func { color: #10b981; margin-right: 10px; }
+        .log-data { color: #60a5fa; word-break: break-all; }
+        .log-error { color: #ef4444; }
+        
+        .right-panel { display: flex; flex-direction: column; gap: 20px; }
+        
+        .color-inputs { display: flex; gap: 10px; }
+        .color-inputs input { width: 60px; }
+        
+        .lamp-control { display: flex; align-items: center; gap: 10px; }
+        .lamp-control input[type="number"] { width: 80px; }
+        
+        @media (max-width: 900px) {
+            .grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🔌 MBUS 协议测试工具</h1>
+            <p>基于《网络协议说明V1.4》- 电子标签 MBUS 通信协议测试</p>
+        </div>
+        
+        <div class="grid">
+            <!-- 左侧面板 -->
+            <div>
+                <div class="card" style="margin-bottom: 20px;">
+                    <h2>⚙️ 服务器设置</h2>
+                    <div class="status-bar">
+                        <div class="status-dot" id="statusDot"></div>
+                        <span id="statusText">已停止</span>
+                    </div>
+                    <div class="form-group">
+                        <label>监听端口</label>
+                        <input type="number" id="portInput" value="9000" />
+                    </div>
+                    <div style="display: flex; gap: 10px;">
+                        <button class="btn btn-success" id="startBtn" onclick="startServer()">启动</button>
+                        <button class="btn btn-danger" id="stopBtn" onclick="stopServer()" disabled>停止</button>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h2>📱 已连接客户端</h2>
+                    <div class="client-list" id="clientList">
+                        <p style="color: #999; text-align: center; padding: 20px;">暂无客户端连接</p>
+                    </div>
+                    <div id="selectedClient" style="margin-top: 15px; padding: 10px; background: #f0f4ff; border-radius: 5px; display: none;">
+                        <small>当前选中: <strong id="selectedClientId"></strong></small>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 右侧面板 -->
+            <div class="right-panel">
+                <!-- 功能标签页 -->
+                <div class="card">
+                    <h2>🛠️ 发送指令</h2>
+                    <div class="tabs">
+                        <button class="tab active" onclick="switchTab('order')">订单</button>
+                        <button class="tab" onclick="switchTab('id')">ID操作</button>
+                        <button class="tab" onclick="switchTab('display')">显示</button>
+                        <button class="tab" onclick="switchTab('goods')">货品信息</button>
+                        <button class="tab" onclick="switchTab('qrcode')">二维码</button>
+                        <button class="tab" onclick="switchTab('other')">其他</button>
+                        <button class="tab" onclick="switchTab('raw')">原始帧</button>
+                    </div>
+                    
+                    <!-- 订单 -->
+                    <div class="tab-content active" id="tab-order">
+                        <div class="form-group">
+                            <label>设备ID (十进制)</label>
+                            <input type="number" id="orderDeviceId" value="305419896" />
+                        </div>
+                        <div class="row">
+                            <div class="lamp-control">
+                                <label style="color: #ef4444;">红灯</label>
+                                <input type="checkbox" id="redOn" />
+                                <input type="number" id="redBlink" value="0" min="0" max="127" placeholder="闪烁" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #10b981;">绿灯</label>
+                                <input type="checkbox" id="greenOn" />
+                                <input type="number" id="greenBlink" value="0" min="0" max="127" placeholder="闪烁" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #3b82f6;">蓝灯</label>
+                                <input type="checkbox" id="blueOn" />
+                                <input type="number" id="blueBlink" value="0" min="0" max="127" placeholder="闪烁" />
+                            </div>
+                        </div>
+                        <div class="row" style="margin-top: 15px;">
+                            <div class="form-group">
+                                <label>红色数码管</label>
+                                <input type="number" id="redDisplay" value="0" />
+                            </div>
+                            <div class="form-group">
+                                <label>绿色数码管</label>
+                                <input type="number" id="greenDisplay" value="0" />
+                            </div>
+                        </div>
+                        <div class="checkbox-group" style="margin-top: 10px;">
+                            <input type="checkbox" id="needAck" checked />
+                            <label>需要应答</label>
+                        </div>
+                        <div style="margin-top: 15px; display: flex; gap: 10px;">
+                            <button class="btn btn-primary" onclick="sendOrder()">发送订单</button>
+                            <button class="btn btn-secondary" onclick="sendOrderComplete()">订单完成</button>
+                        </div>
+                    </div>
+                    
+                    <!-- ID操作 -->
+                    <div class="tab-content" id="tab-id">
+                        <div class="form-group">
+                            <label>新ID (十进制)</label>
+                            <input type="number" id="newId" value="305419896" />
+                        </div>
+                        <div class="checkbox-group">
+                            <input type="checkbox" id="onlyUnset" />
+                            <label>仅对未设置ID的标签有效</label>
+                        </div>
+                        <div style="margin-top: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-primary" onclick="readId()">读取ID</button>
+                            <button class="btn btn-success" onclick="setId()">设置ID</button>
+                            <button class="btn btn-secondary" onclick="cancelSetId()">取消设置</button>
+                        </div>
+                        <div class="form-group" style="margin-top: 20px;">
+                            <label>读取模式</label>
+                            <select id="readIdMode">
+                                <option value="direct">直接应答</option>
+                                <option value="button">按下按钮后应答</option>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <!-- 显示字符串 -->
+                    <div class="tab-content" id="tab-display">
+                        <div class="form-group">
+                            <label>设备ID</label>
+                            <input type="number" id="displayDeviceId" value="305419896" />
+                        </div>
+                        <div class="form-group">
+                            <label>字符串编号 (0-2)</label>
+                            <input type="number" id="stringNo" value="0" min="0" max="2" />
+                        </div>
+                        <div class="form-group">
+                            <label>颜色 (RGB)</label>
+                            <div class="color-inputs">
+                                <input type="number" id="displayRed" value="128" min="0" max="255" placeholder="R" />
+                                <input type="number" id="displayGreen" value="128" min="0" max="255" placeholder="G" />
+                                <input type="number" id="displayBlue" value="128" min="0" max="255" placeholder="B" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>显示文本</label>
+                            <input type="text" id="displayText" value="你好世界" />
+                        </div>
+                        <button class="btn btn-primary" onclick="sendDisplayString()">发送</button>
+                    </div>
+                    
+                    <!-- 货品信息 -->
+                    <div class="tab-content" id="tab-goods">
+                        <div class="form-group">
+                            <label>设备ID</label>
+                            <input type="number" id="goodsDeviceId" value="305419896" />
+                        </div>
+                        <div class="form-group">
+                            <label>颜色 (RGB)</label>
+                            <div class="color-inputs">
+                                <input type="number" id="goodsColorR" value="255" min="0" max="255" />
+                                <input type="number" id="goodsColorG" value="0" min="0" max="255" />
+                                <input type="number" id="goodsColorB" value="0" min="0" max="255" />
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="form-group">
+                                <label>库存数量</label>
+                                <input type="number" id="stockQty" value="100" />
+                            </div>
+                            <div class="form-group">
+                                <label>拣货数量</label>
+                                <input type="number" id="pickQty" value="10" />
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="lamp-control">
+                                <label style="color: #ef4444;">红灯</label>
+                                <input type="checkbox" id="goodsRedOn" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #10b981;">绿灯</label>
+                                <input type="checkbox" id="goodsGreenOn" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #3b82f6;">蓝灯</label>
+                                <input type="checkbox" id="goodsBlueOn" />
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" style="margin-top: 15px;" onclick="sendGoodsInfo()">发送</button>
+                    </div>
+                    
+                    <!-- 二维码 -->
+                    <div class="tab-content" id="tab-qrcode">
+                        <div class="form-group">
+                            <label>设备ID</label>
+                            <input type="number" id="qrDeviceId" value="305419896" />
+                        </div>
+                        <div class="row">
+                            <div class="form-group">
+                                <label>X坐标</label>
+                                <input type="number" id="qrX" value="0" />
+                            </div>
+                            <div class="form-group">
+                                <label>Y坐标</label>
+                                <input type="number" id="qrY" value="0" />
+                            </div>
+                            <div class="form-group">
+                                <label>尺寸</label>
+                                <input type="number" id="qrSize" value="100" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>前景色 (RGB)</label>
+                            <div class="color-inputs">
+                                <input type="number" id="qrForeR" value="0" min="0" max="255" />
+                                <input type="number" id="qrForeG" value="0" min="0" max="255" />
+                                <input type="number" id="qrForeB" value="0" min="0" max="255" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>背景色 (RGB)</label>
+                            <div class="color-inputs">
+                                <input type="number" id="qrBackR" value="255" min="0" max="255" />
+                                <input type="number" id="qrBackG" value="255" min="0" max="255" />
+                                <input type="number" id="qrBackB" value="255" min="0" max="255" />
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>二维码内容</label>
+                            <input type="text" id="qrContent" value="https://example.com" />
+                        </div>
+                        <button class="btn btn-primary" onclick="sendQrCode()">发送</button>
+                    </div>
+                    
+                    <!-- 其他 -->
+                    <div class="tab-content" id="tab-other">
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            <button class="btn btn-danger" onclick="restartTag(false)">重启标签</button>
+                            <button class="btn btn-danger" onclick="restartTag(true)">恢复出厂重启</button>
+                        </div>
+                        <div class="form-group" style="margin-top: 20px;">
+                            <label>波特率</label>
+                            <select id="baudRate">
+                                <option value="2400">2400</option>
+                                <option value="4800">4800</option>
+                                <option value="9600">9600</option>
+                                <option value="19200">19200</option>
+                                <option value="38400">38400</option>
+                                <option value="57600">57600</option>
+                                <option value="115200">115200</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-secondary" onclick="setBaudRate()">设置波特率</button>
+                        
+                        <h3 style="margin-top: 20px; margin-bottom: 10px; font-size: 14px;">巷道灯</h3>
+                        <div class="form-group">
+                            <label>设备ID</label>
+                            <input type="number" id="aisleDeviceId" value="305419896" />
+                        </div>
+                        <div class="row">
+                            <div class="lamp-control">
+                                <label style="color: #ef4444;">红灯</label>
+                                <input type="checkbox" id="aisleRedOn" />
+                                <input type="number" id="aisleRedBlink" value="0" min="0" max="127" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #10b981;">绿灯</label>
+                                <input type="checkbox" id="aisleGreenOn" />
+                                <input type="number" id="aisleGreenBlink" value="0" min="0" max="127" />
+                            </div>
+                            <div class="lamp-control">
+                                <label style="color: #3b82f6;">蓝灯</label>
+                                <input type="checkbox" id="aisleBlueOn" />
+                                <input type="number" id="aisleBlueBlink" value="0" min="0" max="127" />
+                            </div>
+                        </div>
+                        <button class="btn btn-primary" style="margin-top: 15px;" onclick="sendAisleLamp()">发送</button>
+                    </div>
+                    
+                    <!-- 原始帧 -->
+                    <div class="tab-content" id="tab-raw">
+                        <div class="form-group">
+                            <label>功能码 (16进制, 如 01)</label>
+                            <input type="text" id="rawFuncCode" value="01" />
+                        </div>
+                        <div class="form-group">
+                            <label>设备ID (十进制)</label>
+                            <input type="number" id="rawDeviceId" value="305419896" />
+                        </div>
+                        <div class="form-group">
+                            <label>数据 (16进制, 空格分隔)</label>
+                            <input type="text" id="rawData" placeholder="如: 81 81 81 00 12 00 13" />
+                        </div>
+                        <button class="btn btn-primary" onclick="sendRawFrame()">发送</button>
+                        
+                        <h3 style="margin-top: 20px; margin-bottom: 10px; font-size: 14px;">帧解析</h3>
+                        <div class="form-group">
+                            <label>16进制数据</label>
+                            <input type="text" id="parseHex" placeholder="如: A5 00 0D 11 01 12 34 56 78 ..." />
+                        </div>
+                        <button class="btn btn-secondary" onclick="parseFrame()">解析</button>
+                        <div id="parseResult" style="margin-top: 10px; padding: 10px; background: #f5f5f5; border-radius: 5px; font-family: monospace; font-size: 12px;"></div>
+                    </div>
+                </div>
+                
+                <!-- 消息日志 -->
+                <div class="card">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+                        <h2 style="margin: 0; border: none; padding: 0;">📋 消息日志</h2>
+                        <button class="btn btn-sm btn-secondary" onclick="clearLog()">清空</button>
+                    </div>
+                    <div class="log-container" id="logContainer"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedClientId = null;
+        let refreshInterval = null;
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            refreshStatus();
+            refreshInterval = setInterval(refreshStatus, 2000);
+        });
+
+        // 刷新状态
+        async function refreshStatus() {
+            try {
+                const res = await fetch('/api/mbustest/status');
+                const data = await res.json();
+                
+                // 更新状态
+                document.getElementById('statusDot').className = 'status-dot ' + (data.isRunning ? 'running' : 'stopped');
+                document.getElementById('statusText').textContent = data.isRunning ? `运行中 (端口: ${data.port})` : '已停止';
+                document.getElementById('startBtn').disabled = data.isRunning;
+                document.getElementById('stopBtn').disabled = !data.isRunning;
+                document.getElementById('portInput').disabled = data.isRunning;
+                
+                // 更新客户端列表
+                const clientList = document.getElementById('clientList');
+                if (data.clients.length === 0) {
+                    clientList.innerHTML = '<p style="color: #999; text-align: center; padding: 20px;">暂无客户端连接</p>';
+                } else {
+                    clientList.innerHTML = data.clients.map(c => `
+                        <div class="client-item ${selectedClientId === c.id ? 'selected' : ''}" onclick="selectClient('${c.id}')">
+                            <div>
+                                <div class="id">${c.id}</div>
+                                <div class="addr">${c.endPoint}</div>
+                            </div>
+                            <button class="btn btn-sm btn-secondary" onclick="event.stopPropagation(); disconnectClient('${c.id}')">断开</button>
+                        </div>
+                    `).join('');
+                }
+            } catch (e) {
+                console.error('刷新状态失败', e);
+            }
+            
+            // 刷新日志
+            refreshLog();
+        }
+
+        // 选择客户端
+        function selectClient(id) {
+            selectedClientId = id;
+            document.getElementById('selectedClientId').textContent = id;
+            document.getElementById('selectedClient').style.display = 'block';
+            refreshStatus();
+        }
+
+        // 启动服务器
+        async function startServer() {
+            const port = parseInt(document.getElementById('portInput').value);
+            const res = await fetch('/api/mbustest/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ port })
+            });
+            const data = await res.json();
+            if (data.error) alert(data.error);
+            refreshStatus();
+        }
+
+        // 停止服务器
+        async function stopServer() {
+            await fetch('/api/mbustest/stop', { method: 'POST' });
+            selectedClientId = null;
+            document.getElementById('selectedClient').style.display = 'none';
+            refreshStatus();
+        }
+
+        // 断开客户端
+        async function disconnectClient(id) {
+            await fetch(`/api/mbustest/client/${id}/disconnect`, { method: 'POST' });
+            if (selectedClientId === id) {
+                selectedClientId = null;
+                document.getElementById('selectedClient').style.display = 'none';
+            }
+            refreshStatus();
+        }
+
+        // 切换标签页
+        function switchTab(name) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            event.target.classList.add('active');
+            document.getElementById('tab-' + name).classList.add('active');
+        }
+
+        // 检查客户端选择
+        function checkClient() {
+            if (!selectedClientId) {
+                alert('请先选择一个客户端');
+                return false;
+            }
+            return true;
+        }
+
+        // 发送订单
+        async function sendOrder() {
+            if (!checkClient()) return;
+            const res = await fetch('/api/mbustest/send/order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceId: parseInt(document.getElementById('orderDeviceId').value),
+                    needAck: document.getElementById('needAck').checked,
+                    redOn: document.getElementById('redOn').checked,
+                    redBlink: parseInt(document.getElementById('redBlink').value) || 0,
+                    greenOn: document.getElementById('greenOn').checked,
+                    greenBlink: parseInt(document.getElementById('greenBlink').value) || 0,
+                    blueOn: document.getElementById('blueOn').checked,
+                    blueBlink: parseInt(document.getElementById('blueBlink').value) || 0,
+                    redDisplay: parseInt(document.getElementById('redDisplay').value) || 0,
+                    greenDisplay: parseInt(document.getElementById('greenDisplay').value) || 0
+                })
+            });
+            const data = await res.json();
+            if (data.error) alert(data.error);
+            else console.log('发送成功:', data.frame);
+        }
+
+        // 订单完成
+        async function sendOrderComplete() {
+            if (!checkClient()) return;
+            const res = await fetch('/api/mbustest/send/ordercomplete', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceIds: [parseInt(document.getElementById('orderDeviceId').value)]
+                })
+            });
+            const data = await res.json();
+            if (data.error) alert(data.error);
+        }
+
+        // 读取ID
+        async function readId() {
+            if (!checkClient()) return;
+            const mode = document.getElementById('readIdMode').value;
+            await fetch('/api/mbustest/send/readid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    pressButtonToAnswer: mode === 'button'
+                })
+            });
+        }
+
+        // 设置ID
+        async function setId() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/setid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    newId: parseInt(document.getElementById('newId').value),
+                    onlyUnset: document.getElementById('onlyUnset').checked
+                })
+            });
+        }
+
+        // 取消设置ID
+        async function cancelSetId() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/cancelsetid', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ clientId: selectedClientId })
+            });
+        }
+
+        // 重启标签
+        async function restartTag(factoryReset) {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/restart', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    factoryReset
+                })
+            });
+        }
+
+        // 设置波特率
+        async function setBaudRate() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/baudrate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    baudRate: parseInt(document.getElementById('baudRate').value)
+                })
+            });
+        }
+
+        // 显示字符串
+        async function sendDisplayString() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/displaystring', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceId: parseInt(document.getElementById('displayDeviceId').value),
+                    stringNo: parseInt(document.getElementById('stringNo').value),
+                    red: parseInt(document.getElementById('displayRed').value),
+                    green: parseInt(document.getElementById('displayGreen').value),
+                    blue: parseInt(document.getElementById('displayBlue').value),
+                    text: document.getElementById('displayText').value
+                })
+            });
+        }
+
+        // 货品信息
+        async function sendGoodsInfo() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/goodsinfo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceId: parseInt(document.getElementById('goodsDeviceId').value),
+                    colorRed: parseInt(document.getElementById('goodsColorR').value),
+                    colorGreen: parseInt(document.getElementById('goodsColorG').value),
+                    colorBlue: parseInt(document.getElementById('goodsColorB').value),
+                    stockQuantity: parseInt(document.getElementById('stockQty').value),
+                    pickQuantity: parseInt(document.getElementById('pickQty').value),
+                    redLampOn: document.getElementById('goodsRedOn').checked,
+                    greenLampOn: document.getElementById('goodsGreenOn').checked,
+                    blueLampOn: document.getElementById('goodsBlueOn').checked
+                })
+            });
+        }
+
+        // 二维码
+        async function sendQrCode() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/qrcode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceId: parseInt(document.getElementById('qrDeviceId').value),
+                    x: parseInt(document.getElementById('qrX').value),
+                    y: parseInt(document.getElementById('qrY').value),
+                    size: parseInt(document.getElementById('qrSize').value),
+                    foreR: parseInt(document.getElementById('qrForeR').value),
+                    foreG: parseInt(document.getElementById('qrForeG').value),
+                    foreB: parseInt(document.getElementById('qrForeB').value),
+                    backR: parseInt(document.getElementById('qrBackR').value),
+                    backG: parseInt(document.getElementById('qrBackG').value),
+                    backB: parseInt(document.getElementById('qrBackB').value),
+                    content: document.getElementById('qrContent').value
+                })
+            });
+        }
+
+        // 巷道灯
+        async function sendAisleLamp() {
+            if (!checkClient()) return;
+            await fetch('/api/mbustest/send/aislelamp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    deviceId: parseInt(document.getElementById('aisleDeviceId').value),
+                    redOn: document.getElementById('aisleRedOn').checked,
+                    redBlink: parseInt(document.getElementById('aisleRedBlink').value) || 0,
+                    greenOn: document.getElementById('aisleGreenOn').checked,
+                    greenBlink: parseInt(document.getElementById('aisleGreenBlink').value) || 0,
+                    blueOn: document.getElementById('aisleBlueOn').checked,
+                    blueBlink: parseInt(document.getElementById('aisleBlueBlink').value) || 0
+                })
+            });
+        }
+
+        // 原始帧
+        async function sendRawFrame() {
+            if (!checkClient()) return;
+            const dataHex = document.getElementById('rawData').value.trim();
+            const data = dataHex ? dataHex.split(/\s+/).map(h => parseInt(h, 16)) : [];
+            
+            const res = await fetch('/api/mbustest/send/raw', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    clientId: selectedClientId,
+                    functionCode: parseInt(document.getElementById('rawFuncCode').value, 16),
+                    deviceId: parseInt(document.getElementById('rawDeviceId').value),
+                    data
+                })
+            });
+            const data2 = await res.json();
+            console.log(data2);
+        }
+
+        // 解析帧
+        async function parseFrame() {
+            const hex = document.getElementById('parseHex').value.trim();
+            const res = await fetch('/api/mbustest/parse', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ hexString: hex })
+            });
+            const data = await res.json();
+            document.getElementById('parseResult').innerHTML = data.error 
+                ? `<span style="color: red;">${data.error}</span>`
+                : `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+        }
+
+        // 刷新日志
+        async function refreshLog() {
+            const res = await fetch('/api/mbustest/messages?count=30');
+            const messages = await res.json();
+            const container = document.getElementById('logContainer');
+            container.innerHTML = messages.reverse().map(m => `
+                <div class="log-entry">
+                    <span class="log-time">${new Date(m.timestamp).toLocaleTimeString()}</span>
+                    <span class="log-client">[${m.clientId}]</span>
+                    <span class="log-func">${m.functionCode}</span>
+                    <span class="log-data">${m.rawHex}</span>
+                    ${!m.crcValid ? '<span class="log-error">CRC错误</span>' : ''}
+                </div>
+            `).join('');
+        }
+
+        // 清空日志
+        async function clearLog() {
+            await fetch('/api/mbustest/messages/clear', { method: 'POST' });
+            refreshLog();
+        }
+    </script>
+</body>
+</html>

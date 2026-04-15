@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("AITest")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+44650d796e3b419978b4dfdc497425e558382b0c")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+26a845d51c47a116e6274d5bfaf2f7436da5bc3a")]
 [assembly: System.Reflection.AssemblyProductAttribute("AITest")]
 [assembly: System.Reflection.AssemblyTitleAttribute("AITest")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
