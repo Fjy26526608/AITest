@@ -47,6 +47,10 @@
             "Microsoft.AspNetCore.OpenApi": {
               "target": "Package",
               "version": "[10.0.5, )"
+            },
+            "System.IO.Ports": {
+              "target": "Package",
+              "version": "[10.0.6, )"
             }
           },
           "imports": [

@@ -1,11 +1,29 @@
 {
   "version": 2,
-  "dgSpecHash": "P2FpT4/mEps=",
+  "dgSpecHash": "mHyLIjO5ff8=",
   "success": true,
   "projectFilePath": "/Users/fff/Documents/GitHub/AITest/AITest/AITest.csproj",
   "expectedPackageFiles": [
     "/Users/fff/.nuget/packages/microsoft.aspnetcore.openapi/10.0.5/microsoft.aspnetcore.openapi.10.0.5.nupkg.sha512",
-    "/Users/fff/.nuget/packages/microsoft.openapi/2.0.0/microsoft.openapi.2.0.0.nupkg.sha512"
+    "/Users/fff/.nuget/packages/microsoft.openapi/2.0.0/microsoft.openapi.2.0.0.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.android-arm.runtime.native.system.io.ports/10.0.6/runtime.android-arm.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.android-arm64.runtime.native.system.io.ports/10.0.6/runtime.android-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.android-x64.runtime.native.system.io.ports/10.0.6/runtime.android-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.android-x86.runtime.native.system.io.ports/10.0.6/runtime.android-x86.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-arm.runtime.native.system.io.ports/10.0.6/runtime.linux-arm.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-arm64.runtime.native.system.io.ports/10.0.6/runtime.linux-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-bionic-arm64.runtime.native.system.io.ports/10.0.6/runtime.linux-bionic-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-bionic-x64.runtime.native.system.io.ports/10.0.6/runtime.linux-bionic-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-musl-arm.runtime.native.system.io.ports/10.0.6/runtime.linux-musl-arm.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-musl-arm64.runtime.native.system.io.ports/10.0.6/runtime.linux-musl-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-musl-x64.runtime.native.system.io.ports/10.0.6/runtime.linux-musl-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.linux-x64.runtime.native.system.io.ports/10.0.6/runtime.linux-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.maccatalyst-arm64.runtime.native.system.io.ports/10.0.6/runtime.maccatalyst-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.maccatalyst-x64.runtime.native.system.io.ports/10.0.6/runtime.maccatalyst-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.native.system.io.ports/10.0.6/runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.osx-arm64.runtime.native.system.io.ports/10.0.6/runtime.osx-arm64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/runtime.osx-x64.runtime.native.system.io.ports/10.0.6/runtime.osx-x64.runtime.native.system.io.ports.10.0.6.nupkg.sha512",
+    "/Users/fff/.nuget/packages/system.io.ports/10.0.6/system.io.ports.10.0.6.nupkg.sha512"
   ],
   "logs": []
 }
